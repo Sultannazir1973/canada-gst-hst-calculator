@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canada GST/HST Calculator</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Free Canada GST/HST calculator: add or remove GST, HST, PST or QST for any province or territory.">
+<link rel="canonical" href="https://canadagstcalculator.ca/">
+<style>:root{--navy:#14213D;--red:#C8102E;--gold:#E0A526;--bg:#FFFDF8;--line:#E3E6EC;--muted:#5B6676}
+*{box-sizing:border-box}
+body{margin:24px auto;max-width:420px;border:1px solid #E3E6EC;border-radius:14px;overflow:hidden;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--navy);background:var(--bg)}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--navy);color:#fff;font-size:15px}
+header b{color:#ffb3bf}
+main{padding:12px 14px 6px}
+label{display:block;font-weight:600;margin:10px 0 4px}
+select,input{width:100%;font:inherit;padding:8px 10px;border:1px solid #cfd5df;border-radius:8px;background:#fff;color:var(--navy)}
+select:focus,input:focus{outline:2px solid var(--gold);outline-offset:1px}
+.mode{display:flex;gap:6px;margin-top:12px}
+.mode button{flex:1;padding:8px;border:1px solid var(--navy);border-radius:8px;background:#fff;color:var(--navy);font:inherit;font-weight:600;cursor:pointer}
+.mode button.on{background:var(--navy);color:#fff}
+.money{position:relative}
+.money span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.money input{padding-left:22px;font-size:18px}
+#out{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:4px 12px}
+#out:empty{display:none}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row.total{font-weight:700;font-size:17px;color:var(--red)}
+.num{font-variant-numeric:tabular-nums}
+.copy{margin-top:8px;width:100%;padding:8px;border:0;border-radius:8px;background:var(--red);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+footer{padding:6px 14px 12px;font-size:12px;color:var(--muted)}
+footer a{color:var(--navy);font-weight:600}
+footer p{margin:4px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <img src="extension/icons/icon32.png" alt="" width="24" height="24">
+  <span>Canada <b>GST/HST</b> Calculator</span>
+</header>
+<main>
+  <label for="prov">Province or territory</label>
+  <select id="prov"></select>
+
+  <div class="mode" role="group" aria-label="Mode">
+    <button type="button" id="mAdd" class="on">Add tax</button>
+    <button type="button" id="mRem">Remove tax</button>
+  </div>
+
+  <label for="amt" id="amtLabel">Price before tax</label>
+  <div class="money"><span>$</span><input id="amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+
+  <div id="out" aria-live="polite"></div>
+  <button type="button" id="copy" class="copy" hidden>Copy total</button>
+</main>
+<footer>
+  <a id="site" href="https://canadagstcalculator.ca/?utm_source=github&amp;utm_medium=pages" target="_blank" rel="noopener">Full calculators and guides: canadagstcalculator.ca</a>
+  <p>Estimate only. Rates checked December 2026. Not tax advice.</p>
+  <p><a href="https://chromewebstore.google.com/detail/edhidacicfdfbogkngjgofapphehomgh" target="_blank" rel="noopener">Get it as a free Chrome extension</a></p>
+</footer>
+<script>// Canada GST/HST Calculator — Chrome extension popup.
+// Rates as of December 2026 (same rules file as canadagstcalculator.ca). Update here if a rate changes.
+var GST = 5;
+var PROV = [
+  ['AB', 'Alberta', 0, ''],
+  ['BC', 'British Columbia', 7, 'PST'],
+  ['MB', 'Manitoba', 7, 'RST'],
+  ['NB', 'New Brunswick', 15, 'HST'],
+  ['NL', 'Newfoundland and Labrador', 15, 'HST'],
+  ['NT', 'Northwest Territories', 0, ''],
+  ['NS', 'Nova Scotia', 14, 'HST'],
+  ['NU', 'Nunavut', 0, ''],
+  ['ON', 'Ontario', 13, 'HST'],
+  ['PE', 'Prince Edward Island', 15, 'HST'],
+  ['QC', 'Quebec', 9.975, 'QST'],
+  ['SK', 'Saskatchewan', 6, 'PST'],
+  ['YT', 'Yukon', 0, '']
+];
+var money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
+var $ = function (id) { return document.getElementById(id); };
+var mode = 'add';
+
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function num(v) { var x = parseFloat(String(v || '').replace(/[^0-9.]/g, '')); return isFinite(x) ? x : 0; }
+function cents(n) { return Math.round(n * 100 + 1e-7); }
+
+// Returns lines in cents. Each tax is worked out on the price before tax and rounded separately, like a receipt.
+function calc(code, amount, m) {
+  var p = PROV.filter(function (r) { return r[0] === code; })[0];
+  var hst = p[3] === 'HST', provRate = hst ? 0 : p[2];
+  var totalRate = hst ? p[2] : GST + provRate;
+  var base = m === 'add' ? cents(amount) : cents(amount / (1 + totalRate / 100));
+  var lines = [['Before tax', base]];
+  var taxes = 0;
+  if (hst) { var h = cents(base / 100 * p[2] / 100); lines.push(['HST ' + p[2] + '%', h]); taxes = h; }
+  else {
+    var g = cents(base / 100 * GST / 100); lines.push(['GST 5%', g]); taxes = g;
+    if (provRate) { var q = cents(base / 100 * provRate / 100); lines.push([p[3] + ' ' + provRate + '%', q]); taxes += q; }
+  }
+  var total = m === 'add' ? base + taxes : cents(amount);
+  if (m === 'remove') { var diff = total - base - taxes; if (diff !== 0) lines[0][1] += diff; } // keep the lines adding up to the total
+  lines.push(['Total (' + totalRate + '%)', total]);
+  return lines;
+}
+
+function draw() {
+  var out = $('out'), amt = num($('amt').value);
+  out.textContent = '';
+  $('copy').hidden = true;
+  if (!amt) return;
+  var lines = calc($('prov').value, amt, mode);
+  lines.forEach(function (l, i) {
+    var r = document.createElement('div'); r.className = 'row' + (i === lines.length - 1 ? ' total' : '');
+    var a = document.createElement('span'); a.textContent = l[0];
+    var b = document.createElement('span'); b.className = 'num'; b.textContent = money.format(l[1] / 100);
+    r.appendChild(a); r.appendChild(b); out.appendChild(r);
+  });
+  var copy = $('copy');
+  copy.hidden = false;
+  copy.textContent = mode === 'add' ? 'Copy total' : 'Copy price before tax';
+  copy.dataset.value = ((mode === 'add' ? lines[lines.length - 1][1] : lines[0][1]) / 100).toFixed(2);
+}
+
+function setMode(m) {
+  mode = m; store('mode', m);
+  $('mAdd').classList.toggle('on', m === 'add');
+  $('mRem').classList.toggle('on', m === 'remove');
+  $('amtLabel').textContent = m === 'add' ? 'Price before tax' : 'Total including tax';
+  draw();
+}
+
+PROV.forEach(function (p) {
+  var o = document.createElement('option'); o.value = p[0]; o.textContent = p[1]; $('prov').appendChild(o);
+});
+$('prov').value = load('prov') || 'ON';
+$('prov').addEventListener('change', function () { store('prov', this.value); draw(); });
+$('amt').addEventListener('input', draw);
+$('mAdd').addEventListener('click', function () { setMode('add'); });
+$('mRem').addEventListener('click', function () { setMode('remove'); });
+$('copy').addEventListener('click', function () {
+  var b = this, v = b.dataset.value, old = b.textContent;
+  navigator.clipboard.writeText(v).then(function () { b.textContent = 'Copied ' + v; setTimeout(function () { b.textContent = old; }, 1200); });
+});
+setMode(load('mode') === 'remove' ? 'remove' : 'add');
+$('amt').focus();
+</script>
+</body>
+</html>
